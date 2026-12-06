@@ -118,7 +118,7 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
         if (!hasPermission) return@DisposableEffect onDispose { }
 
         val executor = Executors.newSingleThreadExecutor()
-        val analyzer = TextAnalyzer { result ->
+        val analyzer = TextAnalyzer(expiryMode = { controller.expiryMode }) { result ->
             controller.onResult(result)
             exposure.onBrightness(camera, result.brightness)
         }
