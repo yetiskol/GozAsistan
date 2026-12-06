@@ -31,6 +31,7 @@ import com.gozasistan.app.core.Favorite
 import com.gozasistan.app.core.Haptics
 import com.gozasistan.app.core.Prefs
 import com.gozasistan.app.core.Speaker
+import com.gozasistan.app.feature.voice.rememberVoiceCommand
 import com.gozasistan.app.ui.BigButton
 import com.gozasistan.app.ui.InfoText
 import com.gozasistan.app.ui.ScreenColumn
@@ -61,19 +62,6 @@ private fun readPicked(context: Context, uri: Uri): Favorite? {
     }
 }
 
-private fun placeCall(context: Context, favorite: Favorite) {
-    Speaker.speak("${favorite.name} aranıyor.")
-    try {
-        context.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", favorite.number, null)))
-    } catch (e: ActivityNotFoundException) {
-        Haptics.error()
-        Speaker.speak("Bu cihaz telefon araması yapamıyor.")
-    } catch (e: SecurityException) {
-        Haptics.error()
-        Speaker.speak("Arama izni yok.")
-    }
-}
-
 @Composable
 fun CallsScreen() {
     val context = LocalContext.current
@@ -87,7 +75,7 @@ fun CallsScreen() {
         val target = pendingCall
         pendingCall = null
         if (granted && target != null) {
-            placeCall(context, target)
+            Calling.place(context, target.name, target.number)
         } else if (!granted) {
             Haptics.error()
             Speaker.speak("Arama izni verilmedi.")
@@ -113,11 +101,13 @@ fun CallsScreen() {
         }
     }
 
+    val voice = rememberVoiceCommand(onOpen = {})
+
     fun call(f: Favorite) {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {
-            placeCall(context, f)
+            Calling.place(context, f.name, f.number)
         } else {
             pendingCall = f
             Speaker.speak("Arama yapabilmem için izin gerekiyor.")
@@ -139,6 +129,12 @@ fun CallsScreen() {
                         Speaker.speak("Rehber açılamadı.")
                     }
                 }
+                BigButton(
+                    label = "Sesle ara",
+                    confirm = false,
+                    fontSizeSp = 24,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                ) { voice(true) }
                 BigButton(
                     label = if (deleteMode) "Silmeyi bitir" else "Kişi sil",
                     confirm = false,
