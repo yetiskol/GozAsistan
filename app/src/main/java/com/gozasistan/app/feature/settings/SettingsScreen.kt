@@ -22,6 +22,7 @@ fun SettingsScreen() {
     var rate by remember { mutableStateOf(Prefs.speechRate) }
     var readMessages by remember { mutableStateOf(Prefs.readMessages) }
     var askFirst by remember { mutableStateOf(Prefs.askBeforeReading) }
+    var announceCalls by remember { mutableStateOf(Prefs.announceCalls) }
 
     fun changeRate(delta: Float) {
         val newRate = ((rate + delta) * 10).roundToInt() / 10f
@@ -49,6 +50,14 @@ fun SettingsScreen() {
                     Speaker.speak(
                         if (askFirst) "Mesajı okumadan önce soracağım."
                         else "Mesajları sormadan hemen okuyacağım.",
+                    )
+                },
+                GridItem("Arayanı söyle: ${onOff(announceCalls)}", confirm = false) {
+                    announceCalls = !announceCalls
+                    Prefs.announceCalls = announceCalls
+                    Speaker.speak(
+                        if (announceCalls) "Telefon çalınca arayanın adını söyleyeceğim."
+                        else "Arayanın adını söylemeyeceğim.",
                     )
                 },
                 GridItem("Türkçe ses paketi") {
