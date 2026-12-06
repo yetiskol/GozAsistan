@@ -1,0 +1,117 @@
+package com.gozasistan.app.feature.reader
+
+import android.os.SystemClock
+import com.gozasistan.app.core.Haptics
+import com.gozasistan.app.core.Speaker
+
+/**
+ * Ne zaman ne söyleneceğine karar verir:
+ *  - Aynı yazı art arda iki karede görülünce okur (titreyen, yarım sonuçları atlar).
+ *  - Az önce okunan yazıyı tekrar tekrar okumaz.
+ *  - Yazı kenardaysa veya bir yandaysa yön tarif eder.
+ *  - Uzun süre yazı yoksa bunu söyler.
+ */
+class ReaderController {
+
+    var paused = false
+        private set
+
+    private var lastSpokenNorm = ""
+    private var lastSpokenRaw = ""
+    private var candidate = ""
+    private var candidateCount = 0
+    private var lastHintAt = 0L
+    private var lastSpeechAt = SystemClock.elapsedRealtime()
+    private var hintedCandidate = ""
+
+    fun onResult(result: ReadResult) {
+        if (paused) return
+        val now = SystemClock.elapsedRealtime()
+        val norm = normalize(result.text)
+
+        if (norm.length < 2) {
+            candidate = ""
+            candidateCount = 0
+            if (!Speaker.isSpeaking() && now - lastSpeechAt > 8000) {
+                say("Yazı görmüyorum. Telefonu biraz uzaklaştırın veya yavaşça çevirin.", now)
+            }
+            return
+        }
+
+        if (Speaker.isSpeaking()) return
+
+        if (similar(norm, candidate)) candidateCount++ else {
+            candidate = norm
+            candidateCount = 1
+        }
+        if (candidateCount < 2) return
+        if (similar(norm, lastSpokenNorm)) return
+
+        // Yazı kesilmiş görünüyorsa bir kez yön tarif et, sonraki karede daha iyisini bekle.
+        if ((result.touchesEdge || result.positionHint != null) &&
+            hintedCandidate != candidate && now - lastHintAt > 4000
+        ) {
+            hintedCandidate = candidate
+            lastHintAt = now
+            val msg = when (result.positionHint) {
+                "solda" -> "Yazı solda, telefonu biraz sola çevirin."
+                "sağda" -> "Yazı sağda, telefonu biraz sağa çevirin."
+                "yukarıda" -> "Yazı yukarıda, telefonu biraz yukarı kaldırın."
+                "aşağıda" -> "Yazı aşağıda, telefonu biraz aşağı indirin."
+                else -> "Yazının bir kısmı kenarda kalıyor, telefonu biraz uzaklaştırın."
+            }
+            say(msg, now)
+            return
+        }
+
+        lastSpokenNorm = norm
+        lastSpokenRaw = result.text
+        Haptics.success()
+        say(result.text, now)
+    }
+
+    fun repeatLast() {
+        if (lastSpokenRaw.isEmpty()) {
+            Speaker.speak("Henüz okunmuş yazı yok.")
+        } else {
+            Speaker.speak(lastSpokenRaw)
+        }
+        lastSpeechAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Dur / devam. Durunca konuşma susar ve yeni yazı okunmaz. */
+    fun togglePause(): Boolean {
+        paused = !paused
+        Speaker.stop()
+        if (paused) {
+            Speaker.speak("Durduruldu. Devam etmek için Devam düğmesine dokunun.")
+        } else {
+            // Devam edince aynı yazıyı yeniden okuyabilsin.
+            lastSpokenNorm = ""
+            candidate = ""
+            candidateCount = 0
+            Speaker.speak("Devam ediyorum.")
+        }
+        lastSpeechAt = SystemClock.elapsedRealtime()
+        return paused
+    }
+
+    private fun say(text: String, now: Long) {
+        lastSpeechAt = now
+        Speaker.speak(text)
+    }
+
+    private fun normalize(s: String): String =
+        s.lowercase(Speaker.turkish).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** Kelime kümelerinin örtüşmesi %70 ve üzeriyse aynı yazı sayılır. */
+    private fun similar(a: String, b: String): Boolean {
+        if (a.isEmpty() || b.isEmpty()) return false
+        if (a == b) return true
+        val wa = a.split(' ').toSet()
+        val wb = b.split(' ').toSet()
+        val inter = wa.intersect(wb).size.toFloat()
+        val union = wa.union(wb).size.toFloat()
+        return union > 0 && inter / union >= 0.7f
+    }
+}
