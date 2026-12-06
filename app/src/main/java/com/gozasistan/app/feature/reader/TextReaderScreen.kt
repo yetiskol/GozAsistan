@@ -39,8 +39,12 @@ import com.gozasistan.app.ui.InfoText
 import com.gozasistan.app.ui.ScreenColumn
 import java.util.concurrent.Executors
 
+/**
+ * Kamera ile okuma ekranı.
+ * @param startInExpiry true ise doğrudan "son kullanma tarihi" modunda açılır.
+ */
 @Composable
-fun TextReaderScreen() {
+fun TextReaderScreen(startInExpiry: Boolean = false) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -72,7 +76,8 @@ fun TextReaderScreen() {
         }
     }
 
-    val controller = remember { ReaderController() }
+    val controller = remember { ReaderController(startInExpiry) }
+    var expiryMode by remember { mutableStateOf(startInExpiry) }
     var paused by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
@@ -138,7 +143,7 @@ fun TextReaderScreen() {
         }
     }
 
-    ScreenColumn(title = "Yazı okuma") {
+    ScreenColumn(title = if (expiryMode) "Son kullanma tarihi" else "Yazı okuma") {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
@@ -171,10 +176,13 @@ fun TextReaderScreen() {
                             Speaker.speak(if (torchOn) "Fener açıldı." else "Fener kapandı.")
                         }
                     },
-                    GridItem("İzin ver", confirm = false) {
-                        if (hasPermission) {
-                            Speaker.speak("Kamera izni zaten verildi.")
-                        } else {
+                    if (hasPermission) {
+                        GridItem(if (expiryMode) "Yazı okumaya geç" else "Son kullanma tarihi", confirm = false) {
+                            expiryMode = !expiryMode
+                            controller.setExpiryMode(expiryMode)
+                        }
+                    } else {
+                        GridItem("Kamera izni ver", confirm = false) {
                             permissionLauncher.launch(Manifest.permission.CAMERA)
                         }
                     },

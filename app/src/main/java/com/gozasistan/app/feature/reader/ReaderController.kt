@@ -3,15 +3,25 @@ package com.gozasistan.app.feature.reader
 import android.os.SystemClock
 import com.gozasistan.app.core.Haptics
 import com.gozasistan.app.core.Speaker
+import java.time.LocalDate
 
 /**
- * Ne zaman ne söyleneceğine karar verir:
+ * Ne zaman ne söyleneceğine karar verir.
+ *
+ * Yazı modu:
  *  - Aynı yazı art arda iki karede görülünce okur (titreyen, yarım sonuçları atlar).
  *  - Az önce okunan yazıyı tekrar tekrar okumaz.
  *  - Yazı kenardaysa veya bir yandaysa yön tarif eder.
  *  - Uzun süre yazı yoksa bunu söyler.
+ *
+ * Son kullanma tarihi modu:
+ *  - Etiketteki diğer yazıları okumaz, yalnız tarihi arar.
+ *  - Aynı tarih iki karede görülünce söyler, bugünle karşılaştırır.
  */
-class ReaderController {
+class ReaderController(expiryMode: Boolean = false) {
+
+    var expiryMode = expiryMode
+        private set
 
     var paused = false
         private set
@@ -24,9 +34,17 @@ class ReaderController {
     private var lastSpeechAt = SystemClock.elapsedRealtime()
     private var hintedCandidate = ""
 
+    private var expiryCandidate: LocalDate? = null
+    private var expiryCount = 0
+    private var lastExpiry: LocalDate? = null
+
     fun onResult(result: ReadResult) {
         if (paused) return
         val now = SystemClock.elapsedRealtime()
+        if (expiryMode) {
+            onExpiryResult(result, now)
+            return
+        }
         val norm = normalize(result.text)
 
         if (norm.length < 2) {
@@ -70,9 +88,53 @@ class ReaderController {
         say(result.text, now)
     }
 
+    private fun onExpiryResult(result: ReadResult, now: Long) {
+        if (Speaker.isSpeaking()) return
+        val found = ExpiryDate.find(result.text)
+        if (found == null) {
+            expiryCandidate = null
+            expiryCount = 0
+            if (now - lastSpeechAt > 9000) {
+                val msg = if (normalize(result.text).length >= 2) {
+                    "Yazı görüyorum ama tarih bulamadım. Ürünü yavaşça çevirin. Tarih genelde kapakta, dipte ya da kenarda olur."
+                } else {
+                    "Tarihi arıyorum. Ürünü kameraya yaklaştırıp yavaşça çevirin."
+                }
+                say(msg, now)
+            }
+            return
+        }
+        if (found.date == expiryCandidate) expiryCount++ else {
+            expiryCandidate = found.date
+            expiryCount = 1
+        }
+        if (expiryCount < 2) return
+        // Aynı tarihi kısa sürede tekrar söyleme.
+        if (found.date == lastExpiry && now - lastSpeechAt < 15000) return
+        lastExpiry = found.date
+        val text = ExpiryDate.spoken(found)
+        if (found.date.isBefore(LocalDate.now())) Haptics.error() else Haptics.success()
+        lastSpokenRaw = text
+        say(text, now)
+    }
+
+    /** Yazı modu ile son kullanma tarihi modu arasında geçiş. */
+    fun setExpiryMode(enabled: Boolean) {
+        expiryMode = enabled
+        resetState()
+        Speaker.speak(
+            if (enabled) {
+                "Son kullanma tarihi modu. Ürünü kameraya bir karış uzakta tutun ve yavaşça çevirin. Tarihi bulunca söylerim."
+            } else {
+                "Yazı okuma modu. Telefonu yazıya doğru tutun."
+            },
+        )
+        lastSpeechAt = SystemClock.elapsedRealtime()
+    }
+
     fun repeatLast() {
         if (lastSpokenRaw.isEmpty()) {
-            Speaker.speak("Henüz okunmuş yazı yok.")
+            Speaker.speak(if (expiryMode) "Henüz tarih bulunamadı." else "Henüz okunmuş yazı yok.")
         } else {
             Speaker.speak(lastSpokenRaw)
         }
@@ -87,13 +149,20 @@ class ReaderController {
             Speaker.speak("Durduruldu. Devam etmek için Devam düğmesine dokunun.")
         } else {
             // Devam edince aynı yazıyı yeniden okuyabilsin.
-            lastSpokenNorm = ""
-            candidate = ""
-            candidateCount = 0
+            resetState()
             Speaker.speak("Devam ediyorum.")
         }
         lastSpeechAt = SystemClock.elapsedRealtime()
         return paused
+    }
+
+    private fun resetState() {
+        lastSpokenNorm = ""
+        candidate = ""
+        candidateCount = 0
+        expiryCandidate = null
+        expiryCount = 0
+        lastExpiry = null
     }
 
     private fun say(text: String, now: Long) {
