@@ -2,9 +2,12 @@ package com.gozasistan.app.feature.calls
 
 import android.app.Notification
 import android.app.Person
+import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import com.gozasistan.app.core.Haptics
 import com.gozasistan.app.core.Prefs
@@ -14,9 +17,11 @@ import com.gozasistan.app.core.TurkishText
 /**
  * Telefon çalarken arayanın adını söyler: "Ahmet arıyor", "Ahmet WhatsApp'tan arıyor".
  *
- * Arayanın adı, telefon uygulamasının gösterdiği "gelen arama" bildiriminden alınır.
- * Böylece ek olarak arama kaydı izni gerekmez; WhatsApp ve Telegram aramaları da yakalanır.
- * Arama açılınca veya reddedilince (bildirim kalkınca) susar.
+ * İki kaynaktan beslenir:
+ *  1. CallerIdService (Android 10+, "arayan kimliği" izni verildiyse): normal telefon aramaları,
+ *     telefon çalmadan önce numara gelir, rehberden isim bulunur. En güvenilir yol.
+ *  2. Bildirim dinleyici: telefon uygulamasının ve WhatsApp/Telegram'ın "gelen arama" bildirimi.
+ * Aynı arama iki yoldan gelirse bir kez söylenir. Telefon çalmayı bırakınca susar.
  */
 object CallAnnouncer {
 
@@ -24,7 +29,9 @@ object CallAnnouncer {
     private const val MAX_REPEATS = 4
 
     private val main = Handler(Looper.getMainLooper())
-    private var activeKey: String? = null
+    private var active = false
+    private var startedAt = 0L
+    private var activeNotificationKey: String? = null
     private var repeatTask: Runnable? = null
 
     private val internetCallApps = mapOf(
@@ -35,16 +42,25 @@ object CallAnnouncer {
 
     fun isCallNotification(n: Notification): Boolean = n.category == Notification.CATEGORY_CALL
 
-    fun onPosted(sbn: StatusBarNotification) {
+    /** CallerIdService'ten: normal telefon araması. number null ise gizli numara. */
+    fun onIncomingCall(context: Context, number: String?) {
+        val name = number?.let { ContactLookup.nameForNumber(context, it) }
+        val caller = when {
+            !name.isNullOrBlank() -> name
+            number.isNullOrBlank() -> "Gizli numara"
+            else -> spokenNumber(number)
+        }
+        announce(context, "$caller arıyor.", notificationKey = null)
+    }
+
+    /** Bildirim dinleyiciden. */
+    fun onPosted(context: Context, sbn: StatusBarNotification) {
         val n = sbn.notification
-        if (!isIncoming(n)) {
-            // Aynı bildirim "devam eden arama"ya döndüyse (arama açıldı) sus.
-            if (sbn.key == activeKey) stop()
+        if (!isIncoming(context, n)) {
+            // Bildirim "devam eden arama"ya döndüyse (arama açıldı) sus.
+            if (sbn.key == activeNotificationKey) stop()
             return
         }
-        if (!Prefs.announceCalls) return
-        if (sbn.key == activeKey) return // aynı çağrının güncellemesi
-
         val caller = callerName(n)
         val app = internetCallApps[sbn.packageName]
         val sentence = if (app != null) {
@@ -52,28 +68,48 @@ object CallAnnouncer {
         } else {
             "$caller arıyor."
         }
-        start(sbn.key, sentence)
+        announce(context, sentence, sbn.key)
     }
 
     fun onRemoved(sbn: StatusBarNotification) {
-        if (sbn.key == activeKey) stop()
+        if (active && isCallNotification(sbn.notification)) stop()
     }
 
-    private fun start(key: String, sentence: String) {
+    private fun announce(context: Context, sentence: String, notificationKey: String?) {
+        if (!Prefs.announceCalls) return
+        val now = SystemClock.elapsedRealtime()
+        // Aynı arama ikinci yoldan da geldiyse tekrar başlatma.
+        if (active && now - startedAt < 40_000) {
+            if (notificationKey != null && activeNotificationKey == null) activeNotificationKey = notificationKey
+            return
+        }
         stopRepeats()
-        activeKey = key
+        active = true
+        startedAt = now
+        activeNotificationKey = notificationKey
+        val appContext = context.applicationContext
         var count = 0
         val task = object : Runnable {
             override fun run() {
-                if (activeKey != key) return
+                if (!active) return
+                // İlk söyleyişten sonra: telefon artık çalmıyorsa (açıldı/reddedildi) dur.
+                if (count > 0 && !isRinging(appContext)) {
+                    finish()
+                    return
+                }
                 Haptics.success()
-                Speaker.speak(sentence)
+                Speaker.speak(sentence, stream = AudioManager.STREAM_RING)
                 count++
-                if (count < MAX_REPEATS) main.postDelayed(this, REPEAT_MS)
+                if (count < MAX_REPEATS) main.postDelayed(this, REPEAT_MS) else finish()
             }
         }
         repeatTask = task
         main.post(task)
+    }
+
+    private fun isRinging(context: Context): Boolean {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+        return am.mode == AudioManager.MODE_RINGTONE
     }
 
     private fun stopRepeats() {
@@ -81,21 +117,27 @@ object CallAnnouncer {
         repeatTask = null
     }
 
-    fun stop() {
-        if (activeKey == null) return
+    private fun finish() {
         stopRepeats()
-        activeKey = null
+        active = false
+        activeNotificationKey = null
+    }
+
+    /** Arama açıldı veya reddedildi: hemen sus. */
+    fun stop() {
+        if (!active) return
+        finish()
         Speaker.stop()
     }
 
-    private fun isIncoming(n: Notification): Boolean {
+    private fun isIncoming(context: Context, n: Notification): Boolean {
         if (!isCallNotification(n)) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val type = n.extras.getInt(Notification.EXTRA_CALL_TYPE, -1)
             if (type != -1) return type == Notification.CallStyle.CALL_TYPE_INCOMING
         }
-        // Eski tip: gelen arama bildirimi ekranı açan tam ekran bir niyet taşır.
-        return n.fullScreenIntent != null
+        // Eski tip: gelen arama bildirimi tam ekran niyet taşır; ya da telefon şu an çalıyordur.
+        return n.fullScreenIntent != null || isRinging(context)
     }
 
     private fun callerName(n: Notification): String {
@@ -113,12 +155,13 @@ object CallAnnouncer {
         }
         val clean = name?.trim().orEmpty()
         if (clean.isEmpty()) return "Bilinmeyen bir numara"
-        // Rehberde kayıtlı değilse başlıkta numara olur: rakamları tek tek okut.
         val looksLikeNumber = clean.all { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }
-        if (looksLikeNumber) {
-            val digits = clean.filter { it.isDigit() }.toList().joinToString(" ")
-            return "Kayıtlı olmayan numara, $digits,"
-        }
-        return clean
+        return if (looksLikeNumber) spokenNumber(clean) else clean
+    }
+
+    /** Rehberde kayıtlı olmayan numara: rakamları tek tek okut. */
+    private fun spokenNumber(number: String): String {
+        val digits = number.filter { it.isDigit() }.toList().joinToString(" ")
+        return "Kayıtlı olmayan numara, $digits,"
     }
 }
