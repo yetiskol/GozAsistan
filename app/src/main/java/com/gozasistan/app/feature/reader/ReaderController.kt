@@ -42,6 +42,8 @@ class ReaderController(expiryMode: Boolean = false) {
     private var lastLightHintAt = 0L
 
     private var expiryCandidate: LocalDate? = null
+    private var expiryFirstSeenAt = 0L
+    private var noDateTip = 0
     private var expiryCount = 0
     private var lastExpiry: LocalDate? = null
 
@@ -119,11 +121,20 @@ class ReaderController(expiryMode: Boolean = false) {
         if (Speaker.isSpeaking()) return
         val found = ExpiryDate.find(result.text)
         if (found == null) {
-            expiryCandidate = null
-            expiryCount = 0
+            // Kamera her karede farklı bir görüntü biçimi denediği için (döndürülmüş, kontrastlı)
+            // tarihi görmeyen kareler adayı hemen silmez; 10 saniye bekler.
+            if (expiryCandidate != null && now - expiryFirstSeenAt > 10000) {
+                expiryCandidate = null
+                expiryCount = 0
+            }
             if (now - lastSpeechAt > 9000) {
+                val tips = listOf(
+                    "Tarih bulamadım. Ürünü yavaşça çevirin. Tarih genelde kapakta, dipte ya da kenarda olur.",
+                    "Tarih beyaz üstüne beyaz veya kabartma basılmış olabilir. Feneri açın ve ürünü hafifçe yana eğin.",
+                    "Ürünü biraz yaklaştırıp uzaklaştırarak deneyin. Tarih ekranın ortasında olsun.",
+                )
                 val msg = if (normalize(result.text).length >= 2) {
-                    "Yazı görüyorum ama tarih bulamadım. Ürünü yavaşça çevirin. Tarih genelde kapakta, dipte ya da kenarda olur."
+                    tips[noDateTip++ % tips.size]
                 } else {
                     "Tarihi arıyorum. Ürünü kameraya yaklaştırıp yavaşça çevirin."
                 }
@@ -133,9 +144,11 @@ class ReaderController(expiryMode: Boolean = false) {
         }
         if (found.date == expiryCandidate) expiryCount++ else {
             expiryCandidate = found.date
+            expiryFirstSeenAt = now
             expiryCount = 1
         }
-        if (expiryCount < 2) return
+        // Önünde SKT/TETT gibi ibare olan tarih tek görüşte söylenir; ibaresizse ikinci kez görülmeli.
+        if (expiryCount < 2 && !found.labeled) return
         // Aynı tarihi kısa sürede tekrar söyleme.
         if (found.date == lastExpiry && now - lastSpeechAt < 15000) return
         lastExpiry = found.date
