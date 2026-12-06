@@ -1,0 +1,141 @@
+package com.gozasistan.app
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.gozasistan.app.core.AppState
+import com.gozasistan.app.core.Speaker
+import com.gozasistan.app.core.VoiceAnswer
+import com.gozasistan.app.core.rememberTalkBackOn
+import com.gozasistan.app.feature.calls.CallsScreen
+import com.gozasistan.app.feature.home.HomeScreen
+import com.gozasistan.app.feature.messages.MessageAnnouncer
+import com.gozasistan.app.feature.messages.MessageStore
+import com.gozasistan.app.feature.messages.MessagesScreen
+import com.gozasistan.app.feature.reader.TextReaderScreen
+import com.gozasistan.app.feature.settings.SettingsScreen
+import com.gozasistan.app.ui.GozColors
+import com.gozasistan.app.ui.GozTheme
+import com.gozasistan.app.ui.LocalTalkBackOn
+import com.gozasistan.app.ui.LocalTapState
+import com.gozasistan.app.ui.TapToActivate
+
+enum class Screen(val spokenName: String) {
+    Home("Ana ekran."),
+    Reader("Yazı okuma. Telefonu yazıya doğru, yaklaşık bir karış uzakta tutun. Yazıyı görünce okurum."),
+    Messages("Mesajlar."),
+    Calls("Arama. Favori kişileriniz burada."),
+    Settings("Ayarlar."),
+}
+
+private const val HOME_INTRO =
+    "Göz Asistan açıldı. Ekranda altı büyük düğme var. " +
+        "Üstte Yazıyı oku ve Mesajlar, ortada Ara ve Saat, altta Pil ve Ayarlar. " +
+        "Bir düğmeye dokununca adını söylerim, açmak için tekrar dokunun. " +
+        "Geri dönmek için telefonun geri hareketini kullanın."
+
+class MainActivity : ComponentActivity() {
+
+    companion object {
+        const val EXTRA_MESSAGE_ID = "message_id"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIntent(intent)
+        setContent {
+            GozTheme {
+                AppRoot()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppState.inForeground = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppState.inForeground = false
+        VoiceAnswer.cancel()
+    }
+
+    /** "Okumak için dokunun" bildirimine dokunulduysa o mesajı oku. */
+    private fun handleIntent(intent: Intent?) {
+        val id = intent?.getLongExtra(EXTRA_MESSAGE_ID, -1L) ?: -1L
+        if (id < 0) return
+        intent?.removeExtra(EXTRA_MESSAGE_ID)
+        val message = MessageStore.find(id)
+        if (message != null) {
+            MessageAnnouncer.readNow(message, withIntro = true)
+        } else {
+            Speaker.speak("Bu mesaj artık bulunamadı. Mesajlar bölümüne bakabilirsiniz.")
+        }
+    }
+}
+
+@Composable
+private fun AppRoot() {
+    val talkBack by rememberTalkBackOn()
+    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    var introDone by rememberSaveable { mutableStateOf(false) }
+    val tapState = remember { TapToActivate() }
+
+    // Ekran değişince adını söyle (TalkBack kapalıysa; açıksa TalkBack başlığı okur).
+    LaunchedEffect(screen) {
+        tapState.reset()
+        if (talkBack) return@LaunchedEffect
+        if (screen == Screen.Home && !introDone) {
+            introDone = true
+            Speaker.speak(HOME_INTRO)
+        } else {
+            Speaker.speak(screen.spokenName)
+        }
+    }
+
+    BackHandler(enabled = screen != Screen.Home) {
+        screen = Screen.Home
+    }
+
+    CompositionLocalProvider(
+        LocalTalkBackOn provides talkBack,
+        LocalTapState provides tapState,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(GozColors.Black)
+                .systemBarsPadding(),
+        ) {
+            when (screen) {
+                Screen.Home -> HomeScreen(onOpen = { screen = it })
+                Screen.Reader -> TextReaderScreen()
+                Screen.Messages -> MessagesScreen()
+                Screen.Calls -> CallsScreen()
+                Screen.Settings -> SettingsScreen()
+            }
+        }
+    }
+}
