@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.gozasistan.app.core.Prefs
+import com.gozasistan.app.feature.calls.CallAnnouncer
 
 /**
  * Telefona gelen bildirimleri dinler; mesajlaşma uygulamalarından gelenleri ayıklar
@@ -25,6 +26,11 @@ class MessageListenerService : NotificationListenerService() {
     )
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // Gelen arama bildirimleri: arayanın adını söyle.
+        if (CallAnnouncer.isCallNotification(sbn.notification)) {
+            CallAnnouncer.onPosted(sbn)
+            return
+        }
         if (!Prefs.readMessages) return
         val pkg = sbn.packageName
         if (pkg == packageName) return
@@ -37,6 +43,11 @@ class MessageListenerService : NotificationListenerService() {
         val parsed = parse(n) ?: return
         val message = MessageStore.add(appName, parsed.sender, parsed.group, parsed.text) ?: return
         MessageAnnouncer.announce(this, message)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        // Arama açıldı veya reddedildi: arayanı söylemeyi bırak.
+        CallAnnouncer.onRemoved(sbn)
     }
 
     private fun spokenAppName(pkg: String): String? {
