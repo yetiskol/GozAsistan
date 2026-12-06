@@ -18,6 +18,8 @@ data class ReadResult(
     val touchesEdge: Boolean,
     /** Yazı belirgin şekilde bir yanda mı: "solda", "sağda", "yukarıda", "aşağıda" veya null. */
     val positionHint: String?,
+    /** Görüntünün ortalama parlaklığı, 0 (karanlık) ile 255 (çok parlak) arası. */
+    val brightness: Int = 128,
 )
 
 /**
@@ -44,11 +46,12 @@ class TextAnalyzer(private val onResult: (ReadResult) -> Unit) : ImageAnalysis.A
         val rotation = image.imageInfo.rotationDegrees
         val width = if (rotation % 180 == 0) image.width else image.height
         val height = if (rotation % 180 == 0) image.height else image.width
+        val brightness = averageLuma(image)
         val input = InputImage.fromMediaImage(media, rotation)
         recognizer.process(input)
             .addOnSuccessListener { text ->
                 // Başarı dinleyicisi ana iş parçacığında çalışır.
-                if (!closed) onResult(toResult(text, width, height))
+                if (!closed) onResult(toResult(text, width, height).copy(brightness = brightness))
             }
             .addOnCompleteListener { image.close() }
     }
@@ -56,6 +59,33 @@ class TextAnalyzer(private val onResult: (ReadResult) -> Unit) : ImageAnalysis.A
     fun close() {
         closed = true
         recognizer.close()
+    }
+
+    /** Parlaklık (Y) düzleminden seyrek örnekle ortalama parlaklık. */
+    private fun averageLuma(image: ImageProxy): Int {
+        return try {
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val rowStride = plane.rowStride
+            var sum = 0L
+            var count = 0
+            var y = 0
+            while (y < image.height) {
+                var x = 0
+                while (x < image.width) {
+                    val index = y * rowStride + x
+                    if (index < buffer.limit()) {
+                        sum += (buffer.get(index).toInt() and 0xFF)
+                        count++
+                    }
+                    x += 16
+                }
+                y += 16
+            }
+            if (count == 0) 128 else (sum / count).toInt()
+        } catch (e: Exception) {
+            128
+        }
     }
 
     private fun toResult(text: Text, width: Int, height: Int): ReadResult {

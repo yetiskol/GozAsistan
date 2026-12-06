@@ -54,10 +54,27 @@ object ExpiryDate {
             ")[A-ZÇĞİÖŞÜ]* ?[./-]? ?(20[0-9]{2}|[0-9]{2})(?![0-9])",
     )
 
+    /** Ayırıcıları bozulmuş tarihler için gevşek kalıp: "05. /11. / 2029", "05 11 2029". Yıl 4 haneli olmalı. */
+    private const val LOOSE = "[^0-9A-ZÇĞİÖŞÜ]{1,4}"
+    private val looseDayMonthYear = Regex("(?<![0-9])([0-3]?[0-9])$LOOSE([01]?[0-9])$LOOSE(20[0-9]{2})(?![0-9])")
+    private val letterOAroundDigits = Regex("(?<=[0-9])O|O(?=[0-9])")
+    private val slashReadAsLetter = Regex("(?<=[0-9]) ?[IL] ?(?=[0-9])")
+
     private class Candidate(val result: ExpiryResult, val score: Int)
 
+    /**
+     * Kamera yazı tanımasının sık yaptığı hataları düzeltir:
+     * "2O29" → "2029" (O harfi sıfır), "05l11l2029" → "05/11/2029" (eğik çizgi l/I okunmuş), "|" → "/".
+     */
+    private fun normalizeOcr(raw: String): String {
+        var t = raw.uppercase(Speaker.turkish).replace(",", ".").replace("|", "/")
+        t = letterOAroundDigits.replace(t, "0")
+        t = slashReadAsLetter.replace(t, "/")
+        return t
+    }
+
     fun find(rawText: String): ExpiryResult? {
-        val text = rawText.uppercase(Speaker.turkish).replace(",", ".")
+        val text = normalizeOcr(rawText)
         val candidates = mutableListOf<Candidate>()
         val used = mutableListOf<IntRange>()
 
@@ -74,7 +91,7 @@ object ExpiryDate {
                 return
             }
             used.add(start until end)
-            val before = text.substring(maxOf(0, start - 30), start)
+            val before = text.substring(maxOf(0, start - 40), start)
             val hasExpiryKey = expiryKeys.any { before.contains(it) }
             val hasProductionKey = productionKeys.any { before.contains(it) }
             val score = when {
@@ -102,6 +119,10 @@ object ExpiryDate {
             val mo = monthNames[m.groupValues[2]] ?: return@forEach
             val y = m.groupValues[3]
             add(m.range.first, m.range.last + 1, y.toInt(), mo, d.toIntOrNull())
+        }
+        looseDayMonthYear.findAll(text).forEach { m ->
+            val (d, mo, y) = m.destructured
+            add(m.range.first, m.range.last + 1, y.toInt(), mo.toInt(), d.toInt())
         }
         monthYear.findAll(text).forEach { m ->
             val (mo, y) = m.destructured
