@@ -30,6 +30,11 @@ object Prefs {
         get() = sp.getBoolean("ask_before_reading", true)
         set(value) = sp.edit().putBoolean("ask_before_reading", value).apply()
 
+    /** Telefon çalınca arayanın adını söyle. */
+    var announceCalls: Boolean
+        get() = sp.getBoolean("announce_calls", true)
+        set(value) = sp.edit().putBoolean("announce_calls", value).apply()
+
     var favorites: List<Favorite>
         get() {
             val raw = sp.getString("favorites", null) ?: return emptyList()

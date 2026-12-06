@@ -30,6 +30,14 @@ object VoiceAnswer {
 
     /** Ana iş parçacığından çağrılmalıdır. */
     fun listenYesNo(context: Context, onResult: (Boolean?) -> Unit) {
+        listen(context) { list -> onResult(list?.let { interpret(it) }) }
+    }
+
+    /**
+     * Bir cümle dinler. Sonuç: tanıyıcının tahminleri (en olası başta) veya
+     * hiçbir şey anlaşılamadıysa null. Ana iş parçacığından çağrılmalıdır.
+     */
+    fun listen(context: Context, onResult: (List<String>?) -> Unit) {
         cancel()
         if (!canListen(context)) {
             onResult(null)
@@ -38,7 +46,7 @@ object VoiceAnswer {
         val r = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
         recognizer = r
         var delivered = false
-        fun deliver(value: Boolean?) {
+        fun deliver(value: List<String>?) {
             if (delivered) return
             delivered = true
             main.post {
@@ -57,13 +65,13 @@ object VoiceAnswer {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onResults(results: Bundle?) {
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                deliver(interpret(list))
+                deliver(list.ifEmpty { null })
             }
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
         }
         r.startListening(intent)
     }
