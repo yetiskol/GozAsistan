@@ -28,7 +28,7 @@ class MessageListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         // Gelen arama bildirimleri: arayanın adını söyle.
         if (CallAnnouncer.isCallNotification(sbn.notification)) {
-            CallAnnouncer.onPosted(sbn)
+            CallAnnouncer.onPosted(this, sbn)
             return
         }
         if (!Prefs.readMessages) return
