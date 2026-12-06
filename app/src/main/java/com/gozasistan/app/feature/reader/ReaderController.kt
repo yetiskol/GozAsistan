@@ -34,6 +34,13 @@ class ReaderController(expiryMode: Boolean = false) {
     private var lastSpeechAt = SystemClock.elapsedRealtime()
     private var hintedCandidate = ""
 
+    /** Fener açık mı (karanlık uyarısını gereksiz yere yapmamak için ekran bildirir). */
+    var torchOn = false
+
+    /** Kameranın en son gördüğü yazı: tarih bulunamazsa "Tekrar oku" bunu okur. */
+    private var lastSeenText = ""
+    private var lastLightHintAt = 0L
+
     private var expiryCandidate: LocalDate? = null
     private var expiryCount = 0
     private var lastExpiry: LocalDate? = null
@@ -41,6 +48,8 @@ class ReaderController(expiryMode: Boolean = false) {
     fun onResult(result: ReadResult) {
         if (paused) return
         val now = SystemClock.elapsedRealtime()
+        if (result.text.isNotBlank()) lastSeenText = result.text
+        if (lightHint(result, now)) return
         if (expiryMode) {
             onExpiryResult(result, now)
             return
@@ -88,6 +97,24 @@ class ReaderController(expiryMode: Boolean = false) {
         say(result.text, now)
     }
 
+    /**
+     * Işık uyarısı: çok karanlık veya çok parlaksa (parlama), yazı okunamıyorsa söyler.
+     * En fazla 15 saniyede bir. Uyarı yaptıysa true döner.
+     */
+    private fun lightHint(result: ReadResult, now: Long): Boolean {
+        if (Speaker.isSpeaking() || now - lastLightHintAt < 15000) return false
+        val noText = normalize(result.text).length < 2 || (expiryMode && ExpiryDate.find(result.text) == null)
+        if (!noText) return false
+        val msg = when {
+            result.brightness < 45 && !torchOn -> "Ortam karanlık. Feneri aç düğmesine dokunabilirsiniz."
+            result.brightness > 215 -> "Görüntü çok parlak, parlama olabilir. Ürünü biraz eğin veya ışıktan uzaklaştırın."
+            else -> return false
+        }
+        lastLightHintAt = now
+        say(msg, now)
+        return true
+    }
+
     private fun onExpiryResult(result: ReadResult, now: Long) {
         if (Speaker.isSpeaking()) return
         val found = ExpiryDate.find(result.text)
@@ -133,8 +160,14 @@ class ReaderController(expiryMode: Boolean = false) {
     }
 
     fun repeatLast() {
-        if (lastSpokenRaw.isEmpty()) {
-            Speaker.speak(if (expiryMode) "Henüz tarih bulunamadı." else "Henüz okunmuş yazı yok.")
+        if (expiryMode && lastSpokenRaw.isEmpty()) {
+            // Tarih bulunamadıysa kameranın ne gördüğünü oku: sorunun nerede olduğu anlaşılsın.
+            Speaker.speak(
+                if (lastSeenText.isBlank()) "Henüz hiç yazı göremedim."
+                else "Tarih bulamadım. Gördüğüm yazı şu: $lastSeenText",
+            )
+        } else if (lastSpokenRaw.isEmpty()) {
+            Speaker.speak("Henüz okunmuş yazı yok.")
         } else {
             Speaker.speak(lastSpokenRaw)
         }

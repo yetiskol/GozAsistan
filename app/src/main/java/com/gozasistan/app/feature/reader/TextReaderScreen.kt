@@ -1,6 +1,7 @@
 package com.gozasistan.app.feature.reader
 
 import android.Manifest
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.util.Size
 import android.view.View
@@ -8,8 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -38,6 +41,8 @@ import com.gozasistan.app.ui.GridItem
 import com.gozasistan.app.ui.InfoText
 import com.gozasistan.app.ui.ScreenColumn
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 
 /**
  * Kamera ile okuma ekranı.
@@ -82,6 +87,26 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
     var torchOn by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
 
+    val exposure = remember { ExposureTuner() }
+
+    // Odak ve ışık ölçümünü sürekli ekranın ortasına sabitle: ürün ortada tutulduğunda net görünsün.
+    LaunchedEffect(camera) {
+        val cam = camera ?: return@LaunchedEffect
+        val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f, 0.3f)
+        while (true) {
+            try {
+                cam.cameraControl.startFocusAndMetering(
+                    FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                        .build(),
+                )
+            } catch (e: Exception) {
+                // Bazı kameralar desteklemez; sorun değil.
+            }
+            delay(3000)
+        }
+    }
+
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -93,7 +118,10 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
         if (!hasPermission) return@DisposableEffect onDispose { }
 
         val executor = Executors.newSingleThreadExecutor()
-        val analyzer = TextAnalyzer { result -> controller.onResult(result) }
+        val analyzer = TextAnalyzer { result ->
+            controller.onResult(result)
+            exposure.onBrightness(camera, result.brightness)
+        }
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
         var disposed = false
@@ -110,7 +138,8 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
                     ResolutionSelector.Builder()
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                Size(1280, 720),
+                                // Etiketteki küçük, noktalı baskıları okuyabilmek için yüksek çözünürlük.
+                                Size(1920, 1080),
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                             ),
                         )
@@ -172,6 +201,7 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
                             Speaker.speak("Bu cihazda fener yok.")
                         } else {
                             torchOn = !torchOn
+                            controller.torchOn = torchOn
                             cam.cameraControl.enableTorch(torchOn)
                             Speaker.speak(if (torchOn) "Fener açıldı." else "Fener kapandı.")
                         }
@@ -189,5 +219,33 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
                 ),
             )
         }
+    }
+}
+
+/**
+ * Pozlamayı otomatik düzeltir: görüntü çok parlaksa (parlama) biraz karartır,
+ * çok karanlıksa biraz aydınlatır. Saniyede en fazla bir küçük adım.
+ */
+private class ExposureTuner {
+    private var lastChangeAt = 0L
+
+    fun onBrightness(camera: Camera?, brightness: Int) {
+        val cam = camera ?: return
+        val state = cam.cameraInfo.exposureState
+        if (!state.isExposureCompensationSupported) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastChangeAt < 1500) return
+        val range = state.exposureCompensationRange
+        val index = state.exposureCompensationIndex
+        val target = when {
+            brightness > 200 && index > range.lower -> index - 1
+            brightness < 60 && index < range.upper -> index + 1
+            // Işık normale döndüyse yavaşça sıfıra dön.
+            brightness in 100..170 && index > 0 -> index - 1
+            brightness in 100..170 && index < 0 -> index + 1
+            else -> return
+        }
+        lastChangeAt = now
+        cam.cameraControl.setExposureCompensationIndex(target)
     }
 }
