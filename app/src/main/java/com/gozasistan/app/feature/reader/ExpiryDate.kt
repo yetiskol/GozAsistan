@@ -12,12 +12,14 @@ data class ExpiryResult(
     val monthOnly: Boolean,
     /** "Tavsiye edilen tüketim tarihi" (TETT) ise true. */
     val recommended: Boolean,
+    /** Tarihin önünde SKT, TETT, EXP gibi bir ibare okunduysa true (daha güvenilir). */
+    val labeled: Boolean = false,
 )
 
 /**
  * Etiketteki onca yazının içinden son kullanma tarihini bulur.
  *
- * Tanıdığı biçimler: 12.03.2027, 12/03/27, 12-03-2027, 2027-03-12, 03/2027, 12 MAR 2027, MART 2027.
+ * Tanıdığı biçimler: 12.03.2027, 12/03/27, 12-03-2027, 2027-03-12, 03/2027, 03 2027, 12 MAR 2027, MART 2027.
  * Önüne "SKT", "TETT", "Son Tük. Tar.", "EXP" gibi ibare gelen tarihi seçer;
  * "Üretim", "ÜT", "PROD" yazanları üretim tarihi sayıp eler.
  * İbare okunamadıysa en ileri tarihi seçer (son kullanma üretimden sonra gelir).
@@ -53,6 +55,9 @@ object ExpiryDate {
         "(?<![0-9])(?:([0-9]{1,2}) ?[./-]? ?)?(" + monthNames.keys.joinToString("|") +
             ")[A-ZÇĞİÖŞÜ]* ?[./-]? ?(20[0-9]{2}|[0-9]{2})(?![0-9])",
     )
+
+    /** Yalnız boşlukla ayrılmış ay ve yıl: "03 2028" (ithal ürünlerin etiketlerinde sık). */
+    private val monthYearSpaced = Regex("(?<![0-9./:-])(0[1-9]|1[0-2]) {1,3}(20[0-9]{2})(?![0-9/:-])")
 
     /** Ayırıcıları bozulmuş tarihler için gevşek kalıp: "05. /11. / 2029", "05 11 2029". Yıl 4 haneli olmalı. */
     private const val LOOSE = "[^0-9A-ZÇĞİÖŞÜ]{1,4}"
@@ -102,7 +107,7 @@ object ExpiryDate {
             // "12/27" gibi kısa ay/yıl yazısı, önünde SKT gibi bir ibare yoksa güvenilmez.
             if (day == null && year < 100 && score <= 0) return
             val recommended = hasExpiryKey && recommendedKeys.any { before.contains(it) }
-            candidates.add(Candidate(ExpiryResult(date, day == null, recommended), score))
+            candidates.add(Candidate(ExpiryResult(date, day == null, recommended, labeled = hasExpiryKey), score))
         }
 
         // Önce en ayrıntılı biçimler; daha kısa biçimler aynı yeri tekrar saymasın.
@@ -125,6 +130,10 @@ object ExpiryDate {
             add(m.range.first, m.range.last + 1, y.toInt(), mo.toInt(), d.toInt())
         }
         monthYear.findAll(text).forEach { m ->
+            val (mo, y) = m.destructured
+            add(m.range.first, m.range.last + 1, y.toInt(), mo.toInt(), null)
+        }
+        monthYearSpaced.findAll(text).forEach { m ->
             val (mo, y) = m.destructured
             add(m.range.first, m.range.last + 1, y.toInt(), mo.toInt(), null)
         }
