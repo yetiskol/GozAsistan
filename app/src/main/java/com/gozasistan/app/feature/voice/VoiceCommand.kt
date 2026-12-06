@@ -27,6 +27,7 @@ import com.gozasistan.app.feature.messages.MessageStore
  *  - "Pil", "şarj ne durumda" → pil
  *  - "Mesajları oku" → son mesajı okur
  *  - "Yazı oku" → yazı okuma ekranını açar
+ *  - "Son kullanma tarihi", "SKT" → son kullanma tarihi modunu açar
  */
 object VoiceCommand {
 
@@ -95,6 +96,7 @@ object VoiceCommand {
         val w = words(results.first())
         fun has(vararg stems: String) = w.any { word -> stems.any { word.startsWith(it) } }
         when {
+            has("kullanma", "skt", "miad", "tett") -> onOpen(Screen.Expiry)
             has("saat", "tarih", "gün") -> Speaker.speak(TurkishText.timeAndDate())
             has("pil", "şarj", "batarya") -> Speaker.speak(TurkishText.battery(context))
             has("mesaj") -> {
@@ -110,7 +112,7 @@ object VoiceCommand {
             else -> {
                 Haptics.error()
                 Speaker.speak(
-                    "Bunu anlayamadım. Örneğin, Ahmet'i ara, saat kaç, pil, mesajları oku ya da yazı oku diyebilirsiniz.",
+                    "Bunu anlayamadım. Örneğin, Ahmet'i ara, saat kaç, pil, mesajları oku, yazı oku ya da son kullanma tarihi diyebilirsiniz.",
                 )
             }
         }
