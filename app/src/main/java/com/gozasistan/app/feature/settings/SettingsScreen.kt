@@ -7,20 +7,28 @@ import android.content.pm.PackageManager
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gozasistan.app.core.DeviceSettings
 import com.gozasistan.app.core.Haptics
 import com.gozasistan.app.core.Prefs
+import com.gozasistan.app.core.Shortcuts
 import com.gozasistan.app.core.Speaker
 import com.gozasistan.app.feature.calls.ContactLookup
-import com.gozasistan.app.ui.ButtonGrid
+import com.gozasistan.app.ui.BigButton
 import com.gozasistan.app.ui.GridItem
 import com.gozasistan.app.ui.ScreenColumn
 import kotlin.math.roundToInt
@@ -75,9 +83,7 @@ fun SettingsScreen() {
 
     fun onOff(v: Boolean) = if (v) "açık" else "kapalı"
 
-    ScreenColumn(title = "Ayarlar") {
-        ButtonGrid(
-            items = listOf(
+    val settingItems = listOf(
                 GridItem("Daha yavaş konuş", confirm = false) { changeRate(-0.1f) },
                 GridItem("Daha hızlı konuş", confirm = false) { changeRate(0.1f) },
                 GridItem("Mesajları oku: ${onOff(readMessages)}", confirm = false) {
@@ -121,13 +127,46 @@ fun SettingsScreen() {
                 GridItem("Arka planda çalışma izni") {
                     val msg = if (DeviceSettings.isXiaomi) {
                         "Açılan listede Göz Asistan'ı bulun ve Otomatik başlatma iznini açın. " +
-                            "Ayrıca telefonun Ayarlar, Uygulamalar, Göz Asistan, Pil tasarrufu bölümünden Kısıtlama yok seçeneğini seçin."
+                            "Ayrıca telefonun Ayarlar, Uygulamalar, Göz Asistan bölümünde Pil tasarrufu için Kısıtlama yok seçin, " +
+                            "Diğer izinler içinde de Kilit ekranında göster iznini açın."
                     } else {
                         "Uygulama bilgisi açılıyor. Pil bölümünden Göz Asistan için kısıtlamayı kaldırın."
                     }
                     Speaker.speak(msg)
                     if (!DeviceSettings.openBackgroundSettings(context)) {
                         Speaker.speak("Ayar ekranı açılamadı.")
+                    }
+                },
+                GridItem("Bildirim paneline sesli komut ekle") {
+                    val asked = Shortcuts.requestQuickSettingsTile(context) { added ->
+                        if (added) {
+                            Haptics.success()
+                            Speaker.speak(
+                                "Sesli komut düğmesi eklendi. Ekranın üstünden aşağı iki kez kaydırınca hızlı ayarlarda bulabilirsiniz.",
+                            )
+                        } else {
+                            Speaker.speak("Düğme eklenmedi.")
+                        }
+                    }
+                    if (asked) {
+                        Speaker.speak("Açılan pencerede Ekle seçeneğine dokunun.")
+                    } else {
+                        Speaker.speak(
+                            "Bu telefonda düğme otomatik eklenemiyor. Hızlı ayarlarda düzenle bölümünden " +
+                                "Sesli komut düğmesini elle ekleyebilirsiniz; bunun için bir kez gören birinden yardım isteyin.",
+                        )
+                    }
+                },
+                GridItem("Ana ekrana sesli komut kısayolu ekle") {
+                    if (Shortcuts.requestPinnedShortcut(context)) {
+                        Speaker.speak(
+                            "Açılan pencerede Ekle seçeneğine dokunun. Pencere çıkmazsa telefonun ayarlarından " +
+                                "Göz Asistan için Ana ekran kısayolları iznini açın.",
+                        )
+                    } else {
+                        Speaker.speak(
+                            "Bu telefonda kısayol eklenemiyor. Göz Asistan simgesine uzun basarak da Sesli komutu açabilirsiniz.",
+                        )
                     }
                 },
                 GridItem("Türkçe ses paketi") {
@@ -146,7 +185,21 @@ fun SettingsScreen() {
                 GridItem("Sesi dene", confirm = false) {
                     Speaker.speak("Merhaba, ben Göz Asistan. Sesimi böyle duyuyorsunuz.")
                 },
-            ),
-        )
+            )
+
+    // Ayar çok olduğu için kaydırılabilir liste: her düğme tam genişlikte.
+    ScreenColumn(title = "Ayarlar") {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(settingItems) { item ->
+                BigButton(
+                    label = item.label,
+                    confirm = item.confirm,
+                    hint = item.hint,
+                    fontSizeSp = 24,
+                    modifier = Modifier.fillMaxWidth().height(110.dp),
+                    onActivate = item.action,
+                )
+            }
+        }
     }
 }
