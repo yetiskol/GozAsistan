@@ -1,6 +1,7 @@
 package com.gozasistan.app.core
 
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -16,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object Speaker : TextToSpeech.OnInitListener {
 
-    private class Pending(val text: String, val flush: Boolean, val onDone: (() -> Unit)?)
+    private class Pending(val text: String, val flush: Boolean, val onDone: (() -> Unit)?, val stream: Int?)
 
     private var tts: TextToSpeech? = null
     private var ready = false
@@ -62,14 +63,16 @@ object Speaker : TextToSpeech.OnInitListener {
         applyRate()
         val waiting = pending.toList()
         pending.clear()
-        waiting.forEach { speakNow(it.text, it.flush, it.onDone) }
+        waiting.forEach { speakNow(it.text, it.flush, it.onDone, it.stream) }
     }
 
     /**
      * @param flush true ise o an okunan cümleyi keser; false ise sıraya ekler.
+     * @param stream ses kanalı (ör. AudioManager.STREAM_RING: zil sesi seviyesinde, arama duyurusu için).
+     *               null ise varsayılan medya kanalı.
      * @param onDone cümle sonuna kadar okununca ana iş parçacığında çağrılır.
      */
-    fun speak(text: String, flush: Boolean = true, onDone: (() -> Unit)? = null) {
+    fun speak(text: String, flush: Boolean = true, stream: Int? = null, onDone: (() -> Unit)? = null) {
         if (text.isBlank()) {
             onDone?.let { main.post(it) }
             return
@@ -77,19 +80,24 @@ object Speaker : TextToSpeech.OnInitListener {
         main.post {
             if (!ready) {
                 if (flush) pending.clear()
-                pending.add(Pending(text, flush, onDone))
+                pending.add(Pending(text, flush, onDone, stream))
             } else {
-                speakNow(text, flush, onDone)
+                speakNow(text, flush, onDone, stream)
             }
         }
     }
 
-    private fun speakNow(text: String, flush: Boolean, onDone: (() -> Unit)?) {
+    private fun speakNow(text: String, flush: Boolean, onDone: (() -> Unit)?, stream: Int?) {
         val engine = tts ?: return
         val id = "u" + counter.incrementAndGet()
         if (onDone != null) callbacks[id] = onDone
         val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        if (engine.speak(text, mode, null, id) == TextToSpeech.ERROR) finish(id)
+        val params = if (stream != null) {
+            Bundle().apply { putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream) }
+        } else {
+            null
+        }
+        if (engine.speak(text, mode, params, id) == TextToSpeech.ERROR) finish(id)
     }
 
     private fun finish(utteranceId: String?) {
