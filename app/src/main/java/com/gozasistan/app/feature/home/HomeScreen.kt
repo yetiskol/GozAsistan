@@ -31,6 +31,7 @@ fun HomeScreen(onOpen: (Screen) -> Unit) {
                 modifier = Modifier.weight(3f),
                 items = listOf(
                     GridItem("Yazıyı oku") { onOpen(Screen.Reader) },
+                    GridItem("Son kullanma tarihi") { onOpen(Screen.Expiry) },
                     GridItem("Mesajlar") { onOpen(Screen.Messages) },
                     GridItem("Ara") { onOpen(Screen.Calls) },
                     GridItem("Saat ve tarih", confirm = false) { Speaker.speak(TurkishText.timeAndDate()) },
