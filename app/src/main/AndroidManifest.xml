@@ -68,6 +68,11 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Varsayılan dijital asistan seçilirse: güç tuşuna basılı tutunca bu ekran açılır -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Bildirim panelindeki "Sesli komut" düğmesi -->
