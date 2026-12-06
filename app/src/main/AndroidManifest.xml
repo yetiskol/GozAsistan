@@ -51,6 +51,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Arayan kimliği: gelen aramada numarayı alıp arayanın adını söyletir; aramayı engellemez -->
+        <service
+            android:name=".feature.calls.CallerIdService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".feature.messages.MessageListenerService"
             android:exported="true"
