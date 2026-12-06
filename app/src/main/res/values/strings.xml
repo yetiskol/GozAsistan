@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Göz Asistan</string>
+    <string name="channel_messages">Gelen mesajlar</string>
+</resources>
