@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Göz Asistan</string>
     <string name="channel_messages">Gelen mesajlar</string>
+    <string name="tile_voice">Sesli komut</string>
+    <string name="shortcut_voice_short">Sesli komut</string>
+    <string name="shortcut_voice_long">Göz Asistan sesli komut</string>
 </resources>
