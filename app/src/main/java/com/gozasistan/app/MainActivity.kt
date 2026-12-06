@@ -44,8 +44,9 @@ enum class Screen(val spokenName: String) {
 }
 
 private const val HOME_INTRO =
-    "Göz Asistan açıldı. Ekranda altı büyük düğme var. " +
-        "Üstte Yazıyı oku ve Mesajlar, ortada Ara ve Saat, altta Pil ve Ayarlar. " +
+    "Göz Asistan açıldı. En üstte, ekran boyunca Sesli komut düğmesi var. " +
+        "Dokunup Ahmet'i ara, saat kaç ya da mesajları oku diyebilirsiniz. " +
+        "Altında altı düğme var: Yazıyı oku ve Mesajlar, Ara ve Saat, Pil ve Ayarlar. " +
         "Bir düğmeye dokununca adını söylerim, açmak için tekrar dokunun. " +
         "Geri dönmek için telefonun geri hareketini kullanın."
 
