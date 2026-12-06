@@ -25,7 +25,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gozasistan.app.core.DeviceSettings
 import com.gozasistan.app.core.Haptics
 import com.gozasistan.app.core.Prefs
-import com.gozasistan.app.core.Shortcuts
 import com.gozasistan.app.core.Speaker
 import com.gozasistan.app.feature.calls.ContactLookup
 import com.gozasistan.app.ui.BigButton
@@ -41,10 +40,12 @@ fun SettingsScreen() {
     var askFirst by remember { mutableStateOf(Prefs.askBeforeReading) }
     var announceCalls by remember { mutableStateOf(Prefs.announceCalls) }
     var callerIdGranted by remember { mutableStateOf(ContactLookup.callerIdGranted(context)) }
+    var assistantDefault by remember { mutableStateOf(DeviceSettings.isDefaultAssistant(context)) }
 
     // Kullanıcı ayar ekranlarından dönünce durumu yenile.
     LifecycleResumeEffect(Unit) {
         callerIdGranted = ContactLookup.callerIdGranted(context)
+        assistantDefault = DeviceSettings.isDefaultAssistant(context)
         onPauseOrDispose { }
     }
 
@@ -137,36 +138,16 @@ fun SettingsScreen() {
                         Speaker.speak("Ayar ekranı açılamadı.")
                     }
                 },
-                GridItem("Bildirim paneline sesli komut ekle") {
-                    val asked = Shortcuts.requestQuickSettingsTile(context) { added ->
-                        if (added) {
-                            Haptics.success()
-                            Speaker.speak(
-                                "Sesli komut düğmesi eklendi. Ekranın üstünden aşağı iki kez kaydırınca hızlı ayarlarda bulabilirsiniz.",
-                            )
-                        } else {
-                            Speaker.speak("Düğme eklenmedi.")
-                        }
-                    }
-                    if (asked) {
-                        Speaker.speak("Açılan pencerede Ekle seçeneğine dokunun.")
-                    } else {
-                        Speaker.speak(
-                            "Bu telefonda düğme otomatik eklenemiyor. Hızlı ayarlarda düzenle bölümünden " +
-                                "Sesli komut düğmesini elle ekleyebilirsiniz; bunun için bir kez gören birinden yardım isteyin.",
-                        )
-                    }
-                },
-                GridItem("Ana ekrana sesli komut kısayolu ekle") {
-                    if (Shortcuts.requestPinnedShortcut(context)) {
-                        Speaker.speak(
-                            "Açılan pencerede Ekle seçeneğine dokunun. Pencere çıkmazsa telefonun ayarlarından " +
-                                "Göz Asistan için Ana ekran kısayolları iznini açın.",
-                        )
-                    } else {
-                        Speaker.speak(
-                            "Bu telefonda kısayol eklenemiyor. Göz Asistan simgesine uzun basarak da Sesli komutu açabilirsiniz.",
-                        )
+                GridItem(if (assistantDefault) "Güç tuşu: Göz Asistan açılıyor" else "Güç tuşuyla sesli komut") {
+                    Speaker.speak(
+                        "Güç tuşuna basılı tutunca Göz Asistan dinlesin diye iki ayar gerekiyor. " +
+                            "Birincisi: açılacak ekranda Dijital asistan uygulaması bölümüne girip Göz Asistan'ı seçin. " +
+                            "İkincisi: telefonun Ayarlar, Ek ayarlar, Hareket kısayolları bölümünde, " +
+                            "Google Asistan'ı başlat seçeneğini Güç düğmesini basılı tut olarak ayarlayın. " +
+                            "Bundan sonra güç tuşuna yarım saniye basılı tuttuğunuzda, ekran kilitliyken de, sizi dinlerim.",
+                    )
+                    if (!DeviceSettings.openAssistantSettings(context)) {
+                        Speaker.speak("Ayar ekranı açılamadı.", flush = false)
                     }
                 },
                 GridItem("Türkçe ses paketi") {
