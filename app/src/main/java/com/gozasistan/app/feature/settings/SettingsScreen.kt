@@ -33,7 +33,7 @@ import com.gozasistan.app.ui.ScreenColumn
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onOpenSetup: () -> Unit = {}) {
     val context = LocalContext.current
     var rate by remember { mutableStateOf(Prefs.speechRate) }
     var readMessages by remember { mutableStateOf(Prefs.readMessages) }
@@ -85,6 +85,10 @@ fun SettingsScreen() {
     fun onOff(v: Boolean) = if (v) "açık" else "kapalı"
 
     val settingItems = listOf(
+                GridItem(
+                    "Kurulum yardımcısı",
+                    hint = "Tüm izinleri tek tek sorarak ayarlar",
+                ) { onOpenSetup() },
                 GridItem("Daha yavaş konuş", confirm = false) { changeRate(-0.1f) },
                 GridItem("Daha hızlı konuş", confirm = false) { changeRate(0.1f) },
                 GridItem("Mesajları oku: ${onOff(readMessages)}", confirm = false) {
