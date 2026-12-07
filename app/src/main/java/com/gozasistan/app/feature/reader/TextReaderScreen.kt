@@ -3,16 +3,17 @@ package com.gozasistan.app.feature.reader
 import android.Manifest
 import android.os.SystemClock
 import android.content.pm.PackageManager
+import android.hardware.camera2.CaptureRequest
 import android.util.Size
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
-import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -41,8 +42,6 @@ import com.gozasistan.app.ui.GridItem
 import com.gozasistan.app.ui.InfoText
 import com.gozasistan.app.ui.ScreenColumn
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.delay
 
 /**
  * Kamera ile okuma ekranı.
@@ -89,21 +88,16 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
 
     val exposure = remember { ExposureTuner() }
 
-    // Odak ve ışık ölçümünü sürekli ekranın ortasına sabitle: ürün ortada tutulduğunda net görünsün.
-    LaunchedEffect(camera) {
+    // Odak telefonun kendi sürekli odağına bırakılır (zorla odaklamak kareleri bulanıklaştırıyordu).
+    // Tarih modunda 2 kat yakınlaştırılır: küçük baskılar büyür, telefon bir karış uzakta tutulunca da net kalır.
+    LaunchedEffect(camera, expiryMode) {
         val cam = camera ?: return@LaunchedEffect
-        val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f, 0.3f)
-        while (true) {
-            try {
-                cam.cameraControl.startFocusAndMetering(
-                    FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
-                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                        .build(),
-                )
-            } catch (e: Exception) {
-                // Bazı kameralar desteklemez; sorun değil.
-            }
-            delay(3000)
+        val max = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
+        val target = if (expiryMode) minOf(2f, max) else 1f
+        try {
+            cam.cameraControl.setZoomRatio(target)
+        } catch (e: Exception) {
+            // Yakınlaştırma desteklenmiyorsa sorun değil.
         }
     }
 
@@ -130,7 +124,9 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
             if (disposed) return@addListener
             val p = providerFuture.get()
             provider = p
-            val preview = Preview.Builder().build().also {
+            val previewBuilder = Preview.Builder()
+            useContinuousPictureFocus(previewBuilder)
+            val preview = previewBuilder.build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
             val analysis = ImageAnalysis.Builder()
@@ -223,6 +219,18 @@ fun TextReaderScreen(startInExpiry: Boolean = false) {
 }
 
 /**
+ * Kameranın sürekli "fotoğraf" odağını kullanmasını ister: yazıya daha hızlı ve keskin odaklanır.
+ * (Varsayılan sürekli "video" odağı daha yavaş ve yumuşaktır.)
+ */
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+private fun useContinuousPictureFocus(builder: Preview.Builder) {
+    Camera2Interop.Extender(builder).setCaptureRequestOption(
+        CaptureRequest.CONTROL_AF_MODE,
+        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+    )
+}
+
+/**
  * Pozlamayı otomatik düzeltir: görüntü çok parlaksa (parlama) biraz karartır,
  * çok karanlıksa biraz aydınlatır. Saniyede en fazla bir küçük adım.
  */
@@ -237,12 +245,15 @@ private class ExposureTuner {
         if (now - lastChangeAt < 1500) return
         val range = state.exposureCompensationRange
         val index = state.exposureCompensationIndex
+        // Ölçülü düzeltme: en fazla 2 adım karart, 1 adım aydınlat; beyaz kağıdı karanlığa boğma.
+        val minIndex = maxOf(range.lower, -2)
+        val maxIndex = minOf(range.upper, 1)
         val target = when {
-            brightness > 200 && index > range.lower -> index - 1
-            brightness < 60 && index < range.upper -> index + 1
+            brightness > 225 && index > minIndex -> index - 1
+            brightness < 50 && index < maxIndex -> index + 1
             // Işık normale döndüyse yavaşça sıfıra dön.
-            brightness in 100..170 && index > 0 -> index - 1
-            brightness in 100..170 && index < 0 -> index + 1
+            brightness in 90..200 && index > 0 -> index - 1
+            brightness in 90..200 && index < 0 -> index + 1
             else -> return
         }
         lastChangeAt = now

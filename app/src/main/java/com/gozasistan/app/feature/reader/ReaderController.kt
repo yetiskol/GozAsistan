@@ -180,7 +180,8 @@ class ReaderController(expiryMode: Boolean = false) {
                 else "Tarih bulamadım. Gördüğüm yazı şu: $lastSeenText",
             )
         } else if (lastSpokenRaw.isEmpty()) {
-            Speaker.speak("Henüz okunmuş yazı yok.")
+            // Yazı henüz sabitlenip okunmadıysa, kameranın o an gördüğünü oku.
+            Speaker.speak(if (lastSeenText.isBlank()) "Henüz hiç yazı göremedim." else lastSeenText)
         } else {
             Speaker.speak(lastSpokenRaw)
         }
