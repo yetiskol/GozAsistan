@@ -108,6 +108,7 @@ object VoiceCommand {
                 }
             }
             has("yazı", "oku") -> onOpen(Screen.Reader)
+            has("kurulum", "izin") -> onOpen(Screen.Setup)
             has("ayar") -> onOpen(Screen.Settings)
             else -> {
                 Haptics.error()
