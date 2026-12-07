@@ -30,6 +30,8 @@ import com.gozasistan.app.feature.messages.MessageStore
 import com.gozasistan.app.feature.messages.MessagesScreen
 import com.gozasistan.app.feature.reader.TextReaderScreen
 import com.gozasistan.app.feature.settings.SettingsScreen
+import com.gozasistan.app.feature.setup.SetupScreen
+import com.gozasistan.app.core.Prefs
 import com.gozasistan.app.ui.GozColors
 import com.gozasistan.app.ui.GozTheme
 import com.gozasistan.app.ui.LocalTalkBackOn
@@ -43,6 +45,7 @@ enum class Screen(val spokenName: String) {
     Messages("Mesajlar."),
     Calls("Arama. Favori kişileriniz burada."),
     Settings("Ayarlar."),
+    Setup(""),
 }
 
 private const val HOME_INTRO =
@@ -111,8 +114,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(requestedScreen: MutableState<Screen?>) {
     val talkBack by rememberTalkBackOn()
-    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
-    var introDone by rememberSaveable { mutableStateOf(false) }
+    // İlk açılışta kurulum yardımcısı kendiliğinden başlar.
+    var screen by rememberSaveable { mutableStateOf(if (Prefs.setupDone) Screen.Home else Screen.Setup) }
+    var introDone by rememberSaveable { mutableStateOf(!Prefs.setupDone) }
     val tapState = remember { TapToActivate() }
 
     // Sesli komut kısayolu "yazı oku" gibi bir ekran istediyse onu aç.
@@ -128,7 +132,7 @@ private fun AppRoot(requestedScreen: MutableState<Screen?>) {
     // Ekran değişince adını söyle (TalkBack kapalıysa; açıksa TalkBack başlığı okur).
     LaunchedEffect(screen) {
         tapState.reset()
-        if (talkBack) return@LaunchedEffect
+        if (talkBack || screen == Screen.Setup) return@LaunchedEffect
         if (screen == Screen.Home && !introDone) {
             introDone = true
             Speaker.speak(HOME_INTRO)
@@ -157,7 +161,8 @@ private fun AppRoot(requestedScreen: MutableState<Screen?>) {
                 Screen.Expiry -> TextReaderScreen(startInExpiry = true)
                 Screen.Messages -> MessagesScreen()
                 Screen.Calls -> CallsScreen()
-                Screen.Settings -> SettingsScreen()
+                Screen.Settings -> SettingsScreen(onOpenSetup = { screen = Screen.Setup })
+                Screen.Setup -> SetupScreen(onFinish = { screen = Screen.Home })
             }
         }
     }
