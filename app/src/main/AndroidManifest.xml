@@ -12,6 +12,8 @@
     <!-- Arka planda gelen mesajı "okumak için dokunun" bildirimiyle sunmak için -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Kurulum yardımcısı "pil kısıtlaması olmasın" penceresini açabilsin diye. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
