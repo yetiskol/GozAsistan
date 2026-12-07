@@ -35,6 +35,11 @@ object Prefs {
         get() = sp.getBoolean("announce_calls", true)
         set(value) = sp.edit().putBoolean("announce_calls", value).apply()
 
+    /** Kurulum yardımcısı bir kez gösterildi mi (ilk açılışta kendiliğinden başlar). */
+    var setupDone: Boolean
+        get() = sp.getBoolean("setup_done", false)
+        set(value) = sp.edit().putBoolean("setup_done", value).apply()
+
     var favorites: List<Favorite>
         get() {
             val raw = sp.getString("favorites", null) ?: return emptyList()
